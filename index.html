@@ -1,0 +1,790 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Dungeon Explorer — Play in browser</title>
+<meta name="description" content="A turn-based dungeon crawler playable in your browser — combat, inventory, leveling and a minimap, reimplemented from the C# console game.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=VT323&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#120F0C; --panel:#1B1613; --panel-2:#221C18; --field:#171310;
+    --border:#332A22; --border-strong:#4A3C30;
+    --text:#E8DCC8; --muted:#8C7C68;
+    --torch:#E8952E; --torch-bg:#2E2010;
+    --gold:#D4AF37; --gold-bg:#2A2210;
+    --danger:#D0554A; --danger-bg:#2E1512;
+    --heal:#7FB067; --heal-bg:#182611;
+    --arcane:#9A7FDB; --arcane-bg:#1E1830;
+    --radius:6px;
+    --term:'VT323', ui-monospace, monospace;
+    --sans:'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  }
+  html[data-theme="light"]{
+    --bg:#EFE6D1; --panel:#FBF6E9; --panel-2:#F3EAD3; --field:#EAE0C6;
+    --border:#D8C9A3; --border-strong:#C2AF80;
+    --text:#2B2013; --muted:#7A6B4C;
+    --torch:#A8591A; --torch-bg:#F1DDB8;
+    --gold:#7A5E17; --gold-bg:#F1E4B8;
+    --danger:#9C2E28; --danger-bg:#F3DAD6;
+    --heal:#3F6A2E; --heal-bg:#DCE9D0;
+    --arcane:#5B3F94; --arcane-bg:#E3DAF3;
+  }
+  *{box-sizing:border-box;}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:var(--sans);font-size:15px;line-height:1.6;transition:background .2s ease,color .2s ease;}
+  .wrap{max-width:900px;margin:0 auto;padding:24px 20px 90px;}
+  a{color:var(--torch);}
+
+  .topbar{display:flex;align-items:center;justify-content:space-between;margin-bottom:26px;flex-wrap:wrap;gap:10px;}
+  .top-link{display:inline-flex;align-items:center;gap:6px;color:var(--muted);text-decoration:none;font-size:12.5px;}
+  .top-link:hover{color:var(--text);}
+  .top-controls{display:flex;align-items:center;gap:8px;}
+  .ctrl-btn{font-family:var(--sans);font-size:12px;background:var(--panel);border:1px solid var(--border);color:var(--muted);border-radius:var(--radius);padding:6px 10px;cursor:pointer;}
+  .ctrl-btn:hover{border-color:var(--border-strong);color:var(--text);}
+
+  .brand-row{display:flex;align-items:center;gap:10px;margin-bottom:6px;}
+  .brand-row .glyph{font-size:26px;line-height:1;}
+  h1{font-family:var(--sans);font-weight:600;font-size:clamp(22px,4vw,28px);margin:0;letter-spacing:-.01em;}
+  .sub{color:var(--muted);max-width:64ch;font-size:14px;margin:8px 0 22px;}
+
+  .stats-row{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:16px;}
+  .stat-chip{background:var(--panel);border:1px solid var(--border);border-radius:var(--radius);padding:10px 12px;}
+  .stat-chip .lbl{font-size:10.5px;color:var(--muted);text-transform:uppercase;letter-spacing:.06em;margin-bottom:5px;}
+  .stat-chip .val{font-size:15px;font-weight:600;}
+  .bar-track{height:6px;border-radius:3px;background:var(--field);margin-top:6px;overflow:hidden;}
+  .bar-fill{height:100%;border-radius:3px;transition:width .2s ease;}
+  .bar-hp{background:var(--danger);}
+  .bar-xp{background:var(--arcane);}
+  @media (max-width:600px){.stats-row{grid-template-columns:repeat(2,1fr);}}
+
+  .layout{display:grid;grid-template-columns:1.6fr 1fr;gap:16px;align-items:start;}
+  @media (max-width:760px){.layout{grid-template-columns:1fr;}}
+
+  .card{background:var(--panel);border:1px solid var(--border);border-radius:8px;padding:18px;margin-bottom:16px;}
+  .card h2{font-family:var(--sans);font-size:13px;font-weight:600;margin:0 0 12px;color:var(--muted);text-transform:uppercase;letter-spacing:.05em;}
+
+  #log{
+    background:var(--field);border:1px solid var(--border);border-radius:var(--radius);
+    height:360px;overflow-y:auto;padding:14px 16px;
+    font-family:var(--term);font-size:19px;line-height:1.35;
+  }
+  #log p{margin:0 0 6px;}
+  .msg-system{color:var(--muted);}
+  .msg-room{color:var(--text);}
+  .msg-combat{color:var(--danger);}
+  .msg-heal{color:var(--heal);}
+  .msg-gold{color:var(--gold);}
+  .msg-torch{color:var(--torch);}
+  .msg-arcane{color:var(--arcane);}
+
+  .input-row{display:flex;gap:8px;margin-top:12px;}
+  #cmd-input{
+    flex:1;background:var(--field);border:1px solid var(--border);border-radius:var(--radius);
+    color:var(--text);font-family:var(--term);font-size:18px;padding:9px 12px;
+  }
+  #cmd-input:focus{outline:none;border-color:var(--torch);}
+  #cmd-input:disabled{opacity:.5;}
+
+  .btn{border:none;padding:9px 16px;border-radius:var(--radius);font-size:13px;font-family:var(--sans);font-weight:500;cursor:pointer;}
+  .btn-primary{background:var(--torch);color:#1B1105;}
+  .btn-primary:disabled{opacity:.4;cursor:not-allowed;}
+  .btn-outline{background:transparent;color:var(--text);border:1px solid var(--border-strong);}
+  .btn-outline:hover{background:var(--panel-2);}
+  .btn-outline:disabled{opacity:.35;cursor:not-allowed;}
+
+  .compass{display:grid;grid-template-columns:repeat(3,36px);grid-template-rows:repeat(3,36px);gap:4px;justify-content:center;margin-bottom:14px;}
+  .compass button{background:var(--field);border:1px solid var(--border);border-radius:4px;color:var(--text);font-family:var(--sans);font-size:12px;font-weight:600;cursor:pointer;}
+  .compass button:hover:not(:disabled){border-color:var(--torch);color:var(--torch);}
+  .compass button:disabled{opacity:.25;cursor:not-allowed;}
+  .compass .n{grid-column:2;grid-row:1;}
+  .compass .w{grid-column:1;grid-row:2;}
+  .compass .center{grid-column:2;grid-row:2;display:flex;align-items:center;justify-content:center;color:var(--muted);font-size:16px;border:none;background:none;}
+  .compass .e{grid-column:3;grid-row:2;}
+  .compass .s{grid-column:2;grid-row:3;}
+
+  .action-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:6px;}
+  .combat-actions{display:none;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-top:10px;}
+  .combat-actions.show{display:grid;}
+
+  .minimap{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;margin-bottom:6px;}
+  .mm-cell{
+    aspect-ratio:1;border-radius:3px;background:var(--field);border:1px solid var(--border);
+    display:flex;align-items:center;justify-content:center;font-family:var(--sans);font-size:13px;color:var(--muted);
+  }
+  .mm-cell.visited{background:var(--panel-2);color:var(--text);}
+  .mm-cell.current{border-color:var(--torch);border-width:2px;color:var(--torch);}
+  .mm-cell.enemy{color:var(--danger);}
+  .mm-cell.boss{color:var(--arcane);}
+
+  footer{text-align:center;padding-top:26px;font-size:12.5px;color:var(--muted);}
+  footer a{color:var(--muted);text-decoration:none;}
+  footer a:hover{color:var(--text);}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <div class="topbar">
+    <a class="top-link" href="https://github.com/efrabuilder/csharp-dungeon" target="_blank" data-i18n="back_link">← github.com/efrabuilder/csharp-dungeon</a>
+    <div class="top-controls">
+      <button class="ctrl-btn" id="lang-toggle" type="button">ES</button>
+      <button class="ctrl-btn" id="theme-toggle" type="button">☾</button>
+    </div>
+  </div>
+
+  <div class="brand-row"><span class="glyph">🗡️</span><h1>Dungeon Explorer</h1></div>
+  <p class="sub" data-i18n="subtitle">A turn-based dungeon crawler, reimplemented in your browser — explore, fight, loot and try to reach the dragon's lair alive.</p>
+
+  <div class="stats-row">
+    <div class="stat-chip">
+      <div class="lbl" data-i18n="stat_hp">HP</div>
+      <div class="val" id="stat-hp-val">30 / 30</div>
+      <div class="bar-track"><div class="bar-fill bar-hp" id="bar-hp" style="width:100%;"></div></div>
+    </div>
+    <div class="stat-chip">
+      <div class="lbl" data-i18n="stat_level">Level</div>
+      <div class="val" id="stat-level-val">1</div>
+      <div class="bar-track"><div class="bar-fill bar-xp" id="bar-xp" style="width:0%;"></div></div>
+    </div>
+    <div class="stat-chip">
+      <div class="lbl" data-i18n="stat_gold">Gold</div>
+      <div class="val" id="stat-gold-val">0</div>
+    </div>
+    <div class="stat-chip">
+      <div class="lbl" data-i18n="stat_gear">Weapon / Armor</div>
+      <div class="val" id="stat-gear-val" style="font-size:12.5px;">—</div>
+    </div>
+  </div>
+
+  <div class="layout">
+    <div>
+      <div class="card">
+        <h2 data-i18n="terminal_title">Console</h2>
+        <div id="log"></div>
+        <div class="input-row">
+          <input type="text" id="cmd-input" data-i18n-placeholder="cmd_placeholder" placeholder="n / s / e / w, t, i, l, h, q ...">
+          <button class="btn btn-primary" id="cmd-send" data-i18n="btn_send">Send</button>
+        </div>
+        <div class="combat-actions" id="combat-actions">
+          <button class="btn btn-outline" id="btn-attack" data-i18n="btn_attack">Attack</button>
+          <button class="btn btn-outline" id="btn-potion" data-i18n="btn_potion">Use potion</button>
+          <button class="btn btn-outline" id="btn-flee" data-i18n="btn_flee">Flee</button>
+        </div>
+      </div>
+    </div>
+
+    <div>
+      <div class="card">
+        <h2 data-i18n="minimap_title">Minimap</h2>
+        <div class="minimap" id="minimap"></div>
+      </div>
+      <div class="card">
+        <h2 data-i18n="controls_title">Controls</h2>
+        <div class="compass" id="compass">
+          <button class="n" id="btn-n">N</button>
+          <button class="w" id="btn-w">W</button>
+          <div class="center">◆</div>
+          <button class="e" id="btn-e">E</button>
+          <button class="s" id="btn-s">S</button>
+        </div>
+        <div class="action-grid">
+          <button class="btn btn-outline" id="btn-take" data-i18n="btn_take">Take</button>
+          <button class="btn btn-outline" id="btn-inventory" data-i18n="btn_inventory">Inventory</button>
+          <button class="btn btn-outline" id="btn-look" data-i18n="btn_look">Look</button>
+          <button class="btn btn-outline" id="btn-help" data-i18n="btn_help">Help</button>
+        </div>
+        <div class="action-grid">
+          <button class="btn btn-outline" id="btn-restart" data-i18n="btn_restart">New game</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <footer>
+    <span data-i18n="footer_built">Built by Efraín Rojas Artavia</span> · <a href="https://github.com/efrabuilder/csharp-dungeon" target="_blank" data-i18n="footer_source">source on GitHub</a>
+  </footer>
+
+</div>
+
+<script>
+(function(){
+
+var I18N = {
+  en: {
+    back_link: "← github.com/efrabuilder/csharp-dungeon",
+    subtitle: "A turn-based dungeon crawler, reimplemented in your browser — explore, fight, loot and try to reach the dragon's lair alive.",
+    stat_hp: "HP", stat_level: "Level", stat_gold: "Gold", stat_gear: "Weapon / Armor",
+    terminal_title: "Console", cmd_placeholder: "n / s / e / w, t, i, l, h, q ...", btn_send: "Send",
+    btn_attack: "Attack", btn_potion: "Use potion", btn_flee: "Flee",
+    minimap_title: "Minimap", controls_title: "Controls",
+    btn_take: "Take", btn_inventory: "Inventory", btn_look: "Look", btn_help: "Help", btn_restart: "New game",
+    footer_built: "Built by Efraín Rojas Artavia", footer_source: "source on GitHub",
+    intro: [
+      "You wake at the mouth of a forgotten dungeon, torch in hand.",
+      "Somewhere below, a dragon guards a hoard no one has lived to describe.",
+      "Type h for a list of commands."
+    ],
+    help_lines: [
+      "n / s / e / w — move north, south, east, west",
+      "t — take the item in this room",
+      "i — check your inventory",
+      "l — look around this room again",
+      "h — show this help",
+      "q — start a new game"
+    ],
+    cant_go: "You can't go that way — solid rock.",
+    room_desc_prefix: "You are in", exits_label: "Exits",
+    room_flavors: ["a damp stone chamber", "a narrow torch-lit passage", "a moss-covered cavern", "a cracked chamber littered with bones", "a cold, echoing hall", "a room stained with old blood"],
+    nothing_here: "There's nothing here to take.",
+    already_cleared: "This room has already been cleared.",
+    item_here: "There's something here —", take_hint: "type t to take it.",
+    took_gold: function(n){ return "You pick up " + n + " gold."; },
+    took_potion: "You find a healing potion.",
+    took_weapon_equip: function(name, atk){ return "You find a " + name + " and equip it (attack " + atk + ")."; },
+    took_weapon_sell: function(name, g){ return "You find a " + name + ", but your gear is better. You sell it for " + g + " gold."; },
+    took_armor_equip: function(name, def){ return "You find " + name + " and equip it (defense " + def + ")."; },
+    took_armor_sell: function(name, g){ return "You find " + name + ", but your gear is better. You sell it for " + g + " gold."; },
+    encounter: function(name){ return "A " + name + " blocks your path!"; },
+    already_fighting: "You're in combat — attack, use a potion, or try to flee.",
+    cant_move_combat: "You can't leave — the fight isn't over.",
+    you_attack: function(name, dmg){ return "You strike the " + name + " for " + dmg + " damage."; },
+    enemy_attacks: function(name, dmg){ return "The " + name + " hits you for " + dmg + " damage."; },
+    enemy_defeated: function(name, xp, gold){ return "You defeated the " + name + "! +" + xp + " XP, +" + gold + " gold."; },
+    level_up: function(lvl){ return "You reached level " + lvl + "! Max HP, attack and defense increased."; },
+    no_potions: "You have no potions left.",
+    drink_potion: function(heal){ return "You drink a potion and recover " + heal + " HP."; },
+    flee_success: "You break away and retreat!",
+    flee_fail: "You fail to escape!",
+    game_over: "You collapse. The dungeon claims another explorer.",
+    victory: "The dragon falls! You claim its hoard and walk out of the dungeon alive.",
+    press_restart: "Click New game to try again.",
+    inv_header: "Inventory:",
+    inv_weapon: "Weapon:", inv_armor: "Armor:", inv_potions: "Potions:", inv_gold: "Gold:",
+    dragon_room: "the entrance to the dragon's lair — the air itself feels hot",
+    enemy_names: { goblin:"Goblin", skeleton:"Skeleton", orc:"Orc", dragon:"Dragon" },
+    weapon_names: ["Iron Sword","Steel Axe","Silver Blade"],
+    armor_names: ["Leather Armor","Chainmail","Plate Armor"],
+    already_won_lost: "The game has ended — click New game to play again."
+  },
+  es: {
+    back_link: "← github.com/efrabuilder/csharp-dungeon",
+    subtitle: "Un dungeon crawler por turnos, reimplementado en tu navegador — explora, pelea, saquea e intenta llegar vivo a la guarida del dragón.",
+    stat_hp: "HP", stat_level: "Nivel", stat_gold: "Oro", stat_gear: "Arma / Armadura",
+    terminal_title: "Consola", cmd_placeholder: "n / s / e / o, t, i, l, h, q ...", btn_send: "Enviar",
+    btn_attack: "Atacar", btn_potion: "Usar poción", btn_flee: "Huir",
+    minimap_title: "Minimapa", controls_title: "Controles",
+    btn_take: "Tomar", btn_inventory: "Inventario", btn_look: "Mirar", btn_help: "Ayuda", btn_restart: "Nueva partida",
+    footer_built: "Creado por Efraín Rojas Artavia", footer_source: "código en GitHub",
+    intro: [
+      "Despiertas en la entrada de una mazmorra olvidada, antorcha en mano.",
+      "En algún lugar debajo, un dragón custodia un tesoro que nadie ha vivido para describir.",
+      "Escribe h para ver la lista de comandos."
+    ],
+    help_lines: [
+      "n / s / e / o — mover norte, sur, este, oeste",
+      "t — tomar el objeto de esta sala",
+      "i — revisar tu inventario",
+      "l — mirar esta sala de nuevo",
+      "h — mostrar esta ayuda",
+      "q — empezar una nueva partida"
+    ],
+    cant_go: "No puedes ir por ahí — roca sólida.",
+    room_desc_prefix: "Estás en", exits_label: "Salidas",
+    room_flavors: ["una cámara de piedra húmeda", "un pasillo estrecho iluminado por antorchas", "una caverna cubierta de musgo", "una cámara agrietada llena de huesos", "un salón frío que resuena", "una sala manchada de sangre vieja"],
+    nothing_here: "Aquí no hay nada que tomar.",
+    already_cleared: "Esta sala ya está despejada.",
+    item_here: "Hay algo aquí —", take_hint: "escribe t para tomarlo.",
+    took_gold: function(n){ return "Recoges " + n + " de oro."; },
+    took_potion: "Encuentras una poción de curación.",
+    took_weapon_equip: function(name, atk){ return "Encuentras un " + name + " y lo equipas (ataque " + atk + ")."; },
+    took_weapon_sell: function(name, g){ return "Encuentras un " + name + ", pero tu equipo es mejor. Lo vendes por " + g + " de oro."; },
+    took_armor_equip: function(name, def){ return "Encuentras " + name + " y lo equipas (defensa " + def + ")."; },
+    took_armor_sell: function(name, g){ return "Encuentras " + name + ", pero tu equipo es mejor. Lo vendes por " + g + " de oro."; },
+    encounter: function(name){ return "¡Un " + name + " te bloquea el paso!"; },
+    already_fighting: "Estás en combate — ataca, usa una poción o intenta huir.",
+    cant_move_combat: "No puedes irte — la pelea no ha terminado.",
+    you_attack: function(name, dmg){ return "Golpeas al " + name + " por " + dmg + " de daño."; },
+    enemy_attacks: function(name, dmg){ return "El " + name + " te golpea por " + dmg + " de daño."; },
+    enemy_defeated: function(name, xp, gold){ return "¡Derrotaste al " + name + "! +" + xp + " XP, +" + gold + " de oro."; },
+    level_up: function(lvl){ return "¡Alcanzaste el nivel " + lvl + "! Aumentan HP máx, ataque y defensa."; },
+    no_potions: "No te quedan pociones.",
+    drink_potion: function(heal){ return "Bebes una poción y recuperas " + heal + " HP."; },
+    flee_success: "¡Logras escapar y retrocedes!",
+    flee_fail: "¡No logras escapar!",
+    game_over: "Caes derrotado. La mazmorra reclama a otro explorador.",
+    victory: "¡El dragón cae! Tomas su tesoro y sales con vida de la mazmorra.",
+    press_restart: "Haz clic en Nueva partida para intentarlo de nuevo.",
+    inv_header: "Inventario:",
+    inv_weapon: "Arma:", inv_armor: "Armadura:", inv_potions: "Pociones:", inv_gold: "Oro:",
+    dragon_room: "la entrada a la guarida del dragón — el aire mismo se siente caliente",
+    enemy_names: { goblin:"Goblin", skeleton:"Esqueleto", orc:"Orco", dragon:"Dragón" },
+    weapon_names: ["Espada de hierro","Hacha de acero","Espada de plata"],
+    armor_names: ["Armadura de cuero","Cota de malla","Armadura de placas"],
+    already_won_lost: "La partida terminó — haz clic en Nueva partida para jugar de nuevo."
+  }
+};
+
+var currentLang = 'en';
+function t(key){ return I18N[currentLang][key]; }
+
+var langBtn = document.getElementById('lang-toggle');
+var themeBtn = document.getElementById('theme-toggle');
+
+function applyLang(lang){
+  currentLang = lang;
+  document.querySelectorAll('[data-i18n]').forEach(function(el){
+    var key = el.getAttribute('data-i18n');
+    var val = I18N[lang][key];
+    if(typeof val === 'string') el.textContent = val;
+  });
+  document.querySelectorAll('[data-i18n-placeholder]').forEach(function(el){
+    var key = el.getAttribute('data-i18n-placeholder');
+    var val = I18N[lang][key];
+    if(typeof val === 'string') el.placeholder = val;
+  });
+  langBtn.textContent = lang === 'en' ? 'ES' : 'EN';
+  document.documentElement.setAttribute('lang', lang);
+  updateStatsUI();
+  renderMinimap();
+}
+function applyTheme(theme){
+  document.documentElement.setAttribute('data-theme', theme);
+  themeBtn.textContent = theme === 'dark' ? '☾' : '☀';
+}
+langBtn.addEventListener('click', function(){ applyLang(currentLang === 'en' ? 'es' : 'en'); });
+themeBtn.addEventListener('click', function(){
+  var cur = document.documentElement.getAttribute('data-theme');
+  applyTheme(cur === 'dark' ? 'light' : 'dark');
+});
+
+/* ---------------- dungeon generation ---------------- */
+var SIZE = 4;
+var rng = Math.random;
+
+function key(x,y){ return x+','+y; }
+
+function generateDungeon(){
+  var rooms = {};
+  for(var x=0;x<SIZE;x++){
+    for(var y=0;y<SIZE;y++){
+      rooms[key(x,y)] = { x:x, y:y, doors:{n:false,s:false,e:false,w:false}, visited:false,
+        enemy:null, item:null, itemTaken:false, cleared:false, isDragon:false, flavorIdx: Math.floor(rng()*6) };
+    }
+  }
+  var visited = {};
+  var stack = [[0,0]];
+  visited[key(0,0)] = true;
+  while(stack.length){
+    var cur = stack[stack.length-1];
+    var cx=cur[0], cy=cur[1];
+    var neighbors = [];
+    if(cy>0 && !visited[key(cx,cy-1)]) neighbors.push(['n',cx,cy-1]);
+    if(cy<SIZE-1 && !visited[key(cx,cy+1)]) neighbors.push(['s',cx,cy+1]);
+    if(cx>0 && !visited[key(cx-1,cy)]) neighbors.push(['w',cx-1,cy]);
+    if(cx<SIZE-1 && !visited[key(cx+1,cy)]) neighbors.push(['e',cx+1,cy]);
+    if(neighbors.length){
+      var pick = neighbors[Math.floor(rng()*neighbors.length)];
+      var dir = pick[0], nx = pick[1], ny = pick[2];
+      connect(rooms, cx, cy, nx, ny, dir);
+      visited[key(nx,ny)] = true;
+      stack.push([nx,ny]);
+    } else {
+      stack.pop();
+    }
+  }
+  // extra loops
+  for(var x2=0;x2<SIZE;x2++){
+    for(var y2=0;y2<SIZE;y2++){
+      if(x2<SIZE-1 && rng()<0.15) connect(rooms, x2,y2, x2+1,y2, 'e');
+      if(y2<SIZE-1 && rng()<0.15) connect(rooms, x2,y2, x2,y2+1, 's');
+    }
+  }
+
+  // BFS distances from start
+  var dist = {}; dist[key(0,0)] = 0;
+  var queue = [[0,0]];
+  var order = [];
+  while(queue.length){
+    var c = queue.shift();
+    var cx3=c[0], cy3=c[1];
+    order.push(c);
+    var r = rooms[key(cx3,cy3)];
+    var d = dist[key(cx3,cy3)];
+    [['n',0,-1],['s',0,1],['e',1,0],['w',-1,0]].forEach(function(entry){
+      var dir=entry[0], dx=entry[1], dy=entry[2];
+      if(r.doors[dir]){
+        var nx2=cx3+dx, ny2=cy3+dy;
+        var k2 = key(nx2,ny2);
+        if(dist[k2] === undefined){ dist[k2] = d+1; queue.push([nx2,ny2]); }
+      }
+    });
+  }
+
+  var maxDist = 0, dragonKey = key(SIZE-1,SIZE-1);
+  Object.keys(dist).forEach(function(k){ if(dist[k] > maxDist){ maxDist = dist[k]; dragonKey = k; } });
+  rooms[dragonKey].isDragon = true;
+  rooms[dragonKey].enemy = makeEnemy('dragon', maxDist);
+
+  Object.keys(rooms).forEach(function(k){
+    var r = rooms[k];
+    if(r.isDragon || (r.x===0 && r.y===0)) return;
+    var d = dist[k] || 0;
+    var roll = rng();
+    if(roll < 0.4){
+      var tier = d <= 1 ? 'goblin' : (d <= 3 ? (rng()<0.5?'goblin':'skeleton') : (rng()<0.5?'skeleton':'orc'));
+      r.enemy = makeEnemy(tier, d);
+    } else if(roll < 0.7){
+      r.item = makeItem(d);
+    }
+  });
+
+  rooms[key(0,0)].visited = true;
+  return { rooms: rooms, dragonKey: dragonKey, dist: dist };
+}
+
+function connect(rooms, x1,y1,x2,y2,dir){
+  var opp = { n:'s', s:'n', e:'w', w:'e' };
+  rooms[key(x1,y1)].doors[dir] = true;
+  rooms[key(x2,y2)].doors[opp[dir]] = true;
+}
+
+var ENEMY_BASE = {
+  goblin:  { hp:14, atk:4,  def:1, xp:8,   goldMin:3,  goldMax:8   },
+  skeleton:{ hp:22, atk:6,  def:2, xp:14,  goldMin:5,  goldMax:12  },
+  orc:     { hp:32, atk:9,  def:3, xp:22,  goldMin:10, goldMax:20  },
+  dragon:  { hp:70, atk:15, def:6, xp:100, goldMin:50, goldMax:100 }
+};
+function makeEnemy(kind, dist){
+  var base = ENEMY_BASE[kind];
+  var scale = kind === 'dragon' ? 1 : (1 + dist*0.05);
+  return {
+    kind:kind,
+    hp: Math.round(base.hp*scale), maxHp: Math.round(base.hp*scale),
+    atk: Math.round(base.atk*scale), def: base.def,
+    xp: base.xp, goldMin: base.goldMin, goldMax: base.goldMax, alive:true
+  };
+}
+function makeItem(dist){
+  var roll = rng();
+  if(roll < 0.35) return { kind:'gold', amount: 5 + Math.floor(rng()*15) + dist*2 };
+  if(roll < 0.55) return { kind:'potion' };
+  if(roll < 0.8) return { kind:'weapon', tier: dist>4 ? 2 : (dist>2 ? 1 : 0) };
+  return { kind:'armor', tier: dist>4 ? 2 : (dist>2 ? 1 : 0) };
+}
+
+var WEAPON_ATK = [3,5,8];
+var ARMOR_DEF = [2,4,7];
+
+/* ---------------- game state ---------------- */
+var state = null;
+
+function newGame(){
+  var d = generateDungeon();
+  state = {
+    dungeon: d.rooms, dragonKey: d.dragonKey,
+    pos: {x:0,y:0},
+    player: { hp:30, maxHp:30, baseAtk:5, baseDef:1, weaponAtk:0, armorDef:0,
+      weaponName:null, armorName:null, level:1, xp:0, xpNext:20, gold:0, potions:2 },
+    inCombat:false, currentEnemyRoom:null, gameOver:false, victory:false
+  };
+  document.getElementById('log').innerHTML = '';
+  document.getElementById('cmd-input').disabled = false;
+  document.getElementById('combat-actions').classList.remove('show');
+  t('intro').forEach(function(line){ print(line, 'system'); });
+  lookRoom();
+  updateStatsUI();
+  renderMinimap();
+}
+
+function currentRoom(){ return state.dungeon[key(state.pos.x, state.pos.y)]; }
+function playerAtk(){ return state.player.baseAtk + state.player.weaponAtk; }
+function playerDef(){ return state.player.baseDef + state.player.armorDef; }
+
+function print(text, cls){
+  var log = document.getElementById('log');
+  var p = document.createElement('p');
+  p.className = 'msg-' + (cls || 'system');
+  p.textContent = text;
+  log.appendChild(p);
+  log.scrollTop = log.scrollHeight;
+}
+
+function roomFlavor(room){
+  if(room.isDragon) return t('dragon_room');
+  return t('room_flavors')[room.flavorIdx];
+}
+
+function exitList(room){
+  var names = { n:'N', s:'S', e:'E', w: currentLang==='es'?'O':'W' };
+  var out = [];
+  ['n','s','e','w'].forEach(function(d){ if(room.doors[d]) out.push(names[d]); });
+  return out.join(', ');
+}
+
+function lookRoom(){
+  var room = currentRoom();
+  print(t('room_desc_prefix') + ' ' + roomFlavor(room) + '. ' + t('exits_label') + ': ' + (exitList(room)||'—') + '.', 'room');
+  if(room.enemy && room.enemy.alive){
+    print(t('encounter')(t('enemy_names')[room.enemy.kind]), 'combat');
+    startCombat();
+  } else if(room.item && !room.itemTaken){
+    print(t('item_here') + ' ' + t('take_hint'), 'torch');
+  }
+}
+
+function startCombat(){
+  state.inCombat = true;
+  state.currentEnemyRoom = currentRoom();
+  document.getElementById('combat-actions').classList.add('show');
+  updateCompassEnabled();
+}
+function endCombat(){
+  state.inCombat = false;
+  state.currentEnemyRoom = null;
+  document.getElementById('combat-actions').classList.remove('show');
+  updateCompassEnabled();
+}
+
+function move(dir){
+  if(state.gameOver || state.victory) { print(t('already_won_lost'), 'system'); return; }
+  if(state.inCombat){ print(t('cant_move_combat'), 'combat'); return; }
+  var room = currentRoom();
+  if(!room.doors[dir]){ print(t('cant_go'), 'system'); return; }
+  var delta = { n:[0,-1], s:[0,1], e:[1,0], w:[-1,0] }[dir];
+  state.pos.x += delta[0]; state.pos.y += delta[1];
+  var newRoom = currentRoom();
+  newRoom.visited = true;
+  lookRoom();
+  renderMinimap();
+}
+
+function takeItem(){
+  if(state.gameOver || state.victory) { print(t('already_won_lost'), 'system'); return; }
+  if(state.inCombat){ print(t('already_fighting'), 'combat'); return; }
+  var room = currentRoom();
+  if(!room.item){ print(t('nothing_here'), 'system'); return; }
+  if(room.itemTaken){ print(t('already_cleared'), 'system'); return; }
+  room.itemTaken = true;
+  var item = room.item;
+  if(item.kind === 'gold'){
+    state.player.gold += item.amount;
+    print(t('took_gold')(item.amount), 'gold');
+  } else if(item.kind === 'potion'){
+    state.player.potions += 1;
+    print(t('took_potion'), 'heal');
+  } else if(item.kind === 'weapon'){
+    var atk = WEAPON_ATK[item.tier];
+    var name = t('weapon_names')[item.tier];
+    if(atk > state.player.weaponAtk){
+      state.player.weaponAtk = atk; state.player.weaponName = name;
+      print(t('took_weapon_equip')(name, playerAtk()), 'torch');
+    } else {
+      var g = 3 + item.tier*3;
+      state.player.gold += g;
+      print(t('took_weapon_sell')(name, g), 'gold');
+    }
+  } else if(item.kind === 'armor'){
+    var def = ARMOR_DEF[item.tier];
+    var aname = t('armor_names')[item.tier];
+    if(def > state.player.armorDef){
+      state.player.armorDef = def; state.player.armorName = aname;
+      print(t('took_armor_equip')(aname, playerDef()), 'torch');
+    } else {
+      var g2 = 3 + item.tier*3;
+      state.player.gold += g2;
+      print(t('took_armor_sell')(aname, g2), 'gold');
+    }
+  }
+  updateStatsUI();
+}
+
+function showInventory(){
+  print(t('inv_header'), 'system');
+  print(t('inv_weapon') + ' ' + (state.player.weaponName || '—') + ' (+' + state.player.weaponAtk + ')', 'system');
+  print(t('inv_armor') + ' ' + (state.player.armorName || '—') + ' (+' + state.player.armorDef + ')', 'system');
+  print(t('inv_potions') + ' ' + state.player.potions, 'system');
+  print(t('inv_gold') + ' ' + state.player.gold, 'system');
+}
+
+function showHelp(){
+  t('help_lines').forEach(function(line){ print(line, 'system'); });
+}
+
+function combatAttack(){
+  if(!state.inCombat) return;
+  var enemy = state.currentEnemyRoom.enemy;
+  var dmg = Math.max(1, playerAtk() - enemy.def + Math.floor(Math.random()*3) - 1);
+  enemy.hp -= dmg;
+  print(t('you_attack')(t('enemy_names')[enemy.kind], dmg), 'combat');
+  if(enemy.hp <= 0){
+    enemy.alive = false;
+    state.currentEnemyRoom.cleared = true;
+    var gold = enemy.goldMin + Math.floor(Math.random()*(enemy.goldMax-enemy.goldMin+1));
+    state.player.gold += gold;
+    state.player.xp += enemy.xp;
+    print(t('enemy_defeated')(t('enemy_names')[enemy.kind], enemy.xp, gold), 'gold');
+    var wasDragon = enemy.kind === 'dragon';
+    endCombat();
+    checkLevelUp();
+    updateStatsUI();
+    renderMinimap();
+    if(wasDragon){
+      state.victory = true;
+      print(t('victory'), 'arcane');
+      print(t('press_restart'), 'system');
+      document.getElementById('cmd-input').disabled = true;
+    }
+    return;
+  }
+  enemyTurn(enemy);
+}
+
+function enemyTurn(enemy){
+  var dmg = Math.max(1, enemy.atk - playerDef() + Math.floor(Math.random()*3) - 1);
+  state.player.hp -= dmg;
+  print(t('enemy_attacks')(t('enemy_names')[enemy.kind], dmg), 'combat');
+  updateStatsUI();
+  if(state.player.hp <= 0){
+    state.player.hp = 0;
+    state.gameOver = true;
+    print(t('game_over'), 'combat');
+    print(t('press_restart'), 'system');
+    document.getElementById('cmd-input').disabled = true;
+    updateStatsUI();
+  }
+}
+
+function usePotion(){
+  if(state.gameOver || state.victory) { print(t('already_won_lost'), 'system'); return; }
+  if(state.player.potions <= 0){ print(t('no_potions'), 'system'); return; }
+  state.player.potions -= 1;
+  var heal = 15;
+  state.player.hp = Math.min(state.player.maxHp, state.player.hp + heal);
+  print(t('drink_potion')(heal), 'heal');
+  updateStatsUI();
+  if(state.inCombat){ enemyTurn(state.currentEnemyRoom.enemy); }
+}
+
+function flee(){
+  if(!state.inCombat) return;
+  if(Math.random() < 0.5){
+    print(t('flee_success'), 'system');
+    endCombat();
+  } else {
+    print(t('flee_fail'), 'combat');
+    enemyTurn(state.currentEnemyRoom.enemy);
+  }
+}
+
+function checkLevelUp(){
+  while(state.player.xp >= state.player.xpNext){
+    state.player.xp -= state.player.xpNext;
+    state.player.level += 1;
+    state.player.xpNext = Math.round(state.player.xpNext * 1.4);
+    state.player.maxHp += 8;
+    state.player.hp = state.player.maxHp;
+    state.player.baseAtk += 2;
+    state.player.baseDef += 1;
+    print(t('level_up')(state.player.level), 'arcane');
+  }
+}
+
+function updateStatsUI(){
+  if(!state) return;
+  document.getElementById('stat-hp-val').textContent = state.player.hp + ' / ' + state.player.maxHp;
+  document.getElementById('bar-hp').style.width = Math.max(0, (state.player.hp/state.player.maxHp*100)) + '%';
+  document.getElementById('stat-level-val').textContent = state.player.level;
+  document.getElementById('bar-xp').style.width = Math.min(100, (state.player.xp/state.player.xpNext*100)) + '%';
+  document.getElementById('stat-gold-val').textContent = state.player.gold;
+  document.getElementById('stat-gear-val').textContent =
+    (state.player.weaponName || '—') + ' / ' + (state.player.armorName || '—');
+  document.getElementById('btn-potion').disabled = state.player.potions <= 0;
+  updateCompassEnabled();
+}
+
+function updateCompassEnabled(){
+  var room = currentRoom();
+  var blocked = state.inCombat || state.gameOver || state.victory;
+  ['n','s','e','w'].forEach(function(d){
+    document.getElementById('btn-'+d).disabled = blocked || !room.doors[d];
+  });
+}
+
+function renderMinimap(){
+  if(!state) return;
+  var el = document.getElementById('minimap');
+  var html = '';
+  for(var y=0;y<SIZE;y++){
+    for(var x=0;x<SIZE;x++){
+      var r = state.dungeon[key(x,y)];
+      var cls = 'mm-cell';
+      var symbol = '';
+      if(r.visited){
+        cls += ' visited';
+        if(r.isDragon){ cls += ' boss'; symbol = r.enemy && r.enemy.alive ? '\u25B2' : '\u2717'; }
+        else if(r.enemy && r.enemy.alive){ cls += ' enemy'; symbol = '!'; }
+        else if(r.item && !r.itemTaken){ symbol = '?'; }
+        else { symbol = '\u00B7'; }
+      }
+      if(x === state.pos.x && y === state.pos.y){ cls += ' current'; symbol = '@'; }
+      html += '<div class="' + cls + '">' + symbol + '</div>';
+    }
+  }
+  el.innerHTML = html;
+}
+
+/* ---------------- command parsing ---------------- */
+function handleCommand(raw){
+  var cmd = raw.trim().toLowerCase();
+  if(!cmd) return;
+  switch(cmd){
+    case 'n': case 'north': case 'norte': move('n'); break;
+    case 's': case 'south': case 'sur': move('s'); break;
+    case 'e': case 'east': case 'este': move('e'); break;
+    case 'w': case 'o': case 'west': case 'oeste': move('w'); break;
+    case 't': case 'take': case 'tomar': takeItem(); break;
+    case 'i': case 'inventory': case 'inventario': showInventory(); break;
+    case 'l': case 'look': case 'mirar': lookRoom(); break;
+    case 'h': case 'help': case 'ayuda': showHelp(); break;
+    case 'q': case 'quit': case 'restart': newGame(); break;
+    case 'a': case 'attack': case 'atacar': if(state.inCombat) combatAttack(); else print(t('nothing_here'),'system'); break;
+    case 'p': case 'potion': case 'pocion': case 'poción': usePotion(); break;
+    case 'f': case 'flee': case 'huir': if(state.inCombat) flee(); else print(t('cant_go'),'system'); break;
+    default: print(t('cant_go'), 'system');
+  }
+}
+
+document.getElementById('cmd-send').addEventListener('click', function(){
+  var input = document.getElementById('cmd-input');
+  handleCommand(input.value);
+  input.value = '';
+});
+document.getElementById('cmd-input').addEventListener('keydown', function(e){
+  if(e.key === 'Enter'){
+    handleCommand(this.value);
+    this.value = '';
+  }
+});
+document.getElementById('btn-n').addEventListener('click', function(){ move('n'); });
+document.getElementById('btn-s').addEventListener('click', function(){ move('s'); });
+document.getElementById('btn-e').addEventListener('click', function(){ move('e'); });
+document.getElementById('btn-w').addEventListener('click', function(){ move('w'); });
+document.getElementById('btn-take').addEventListener('click', takeItem);
+document.getElementById('btn-inventory').addEventListener('click', showInventory);
+document.getElementById('btn-look').addEventListener('click', lookRoom);
+document.getElementById('btn-help').addEventListener('click', showHelp);
+document.getElementById('btn-restart').addEventListener('click', newGame);
+document.getElementById('btn-attack').addEventListener('click', combatAttack);
+document.getElementById('btn-potion').addEventListener('click', usePotion);
+document.getElementById('btn-flee').addEventListener('click', flee);
+
+applyLang('en');
+applyTheme('dark');
+newGame();
+
+})();
+</script>
+</body>
+</html>
